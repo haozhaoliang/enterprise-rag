@@ -1,0 +1,456 @@
+{
+  "label": "Original synthetic lexical smoke; fake embeddings; not semantic evaluation",
+  "documents": 7,
+  "chunks": 8,
+  "answerable_questions": 9,
+  "out_of_corpus_questions": 1,
+  "python": "3.11.15",
+  "versions": {
+    "numpy": "2.4.6",
+    "faiss-cpu": "1.16.0",
+    "rank-bm25": "0.2.2"
+  },
+  "results": {
+    "dense": {
+      "answerable_hit_at_5": "6/9",
+      "questions": [
+        {
+          "question": "equipment return deadline",
+          "gold": "equipment.md",
+          "hits": [
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "expense reimbursement requests",
+          "gold": "expenses.txt",
+          "hits": [
+            {
+              "source": "expenses.txt",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "annual leave manager approval",
+          "gold": "leave.md",
+          "hits": [
+            {
+              "source": "leave.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "lost company device",
+          "gold": "security.md",
+          "hits": [],
+          "found": false,
+          "status": "insufficient_evidence"
+        },
+        {
+          "question": "security awareness training",
+          "gold": "onboarding.txt",
+          "hits": [],
+          "found": false,
+          "status": "insufficient_evidence"
+        },
+        {
+          "question": "remote working days",
+          "gold": "remote-work.md",
+          "hits": [
+            {
+              "source": "remote-work.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "hotel allowance nightly limit",
+          "gold": "travel-policy.pdf",
+          "hits": [
+            {
+              "source": "travel-policy.pdf",
+              "page": 2
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "设备归还期限",
+          "gold": "equipment.md",
+          "hits": [
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "报销申请",
+          "gold": "expenses.txt",
+          "hits": [],
+          "found": false,
+          "status": "insufficient_evidence"
+        },
+        {
+          "question": "quantum penguin galaxy",
+          "gold": null,
+          "hits": [],
+          "found": false,
+          "status": "insufficient_evidence"
+        }
+      ]
+    },
+    "bm25": {
+      "answerable_hit_at_5": "9/9",
+      "questions": [
+        {
+          "question": "equipment return deadline",
+          "gold": "equipment.md",
+          "hits": [
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "expense reimbursement requests",
+          "gold": "expenses.txt",
+          "hits": [
+            {
+              "source": "expenses.txt",
+              "page": null
+            },
+            {
+              "source": "leave.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "annual leave manager approval",
+          "gold": "leave.md",
+          "hits": [
+            {
+              "source": "leave.md",
+              "page": null
+            },
+            {
+              "source": "travel-policy.pdf",
+              "page": 1
+            },
+            {
+              "source": "remote-work.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "lost company device",
+          "gold": "security.md",
+          "hits": [
+            {
+              "source": "security.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "security awareness training",
+          "gold": "onboarding.txt",
+          "hits": [
+            {
+              "source": "onboarding.txt",
+              "page": null
+            },
+            {
+              "source": "security.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "remote working days",
+          "gold": "remote-work.md",
+          "hits": [
+            {
+              "source": "remote-work.md",
+              "page": null
+            },
+            {
+              "source": "leave.md",
+              "page": null
+            },
+            {
+              "source": "onboarding.txt",
+              "page": null
+            },
+            {
+              "source": "expenses.txt",
+              "page": null
+            },
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "hotel allowance nightly limit",
+          "gold": "travel-policy.pdf",
+          "hits": [
+            {
+              "source": "travel-policy.pdf",
+              "page": 2
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "设备归还期限",
+          "gold": "equipment.md",
+          "hits": [
+            {
+              "source": "equipment.md",
+              "page": null
+            },
+            {
+              "source": "security.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "报销申请",
+          "gold": "expenses.txt",
+          "hits": [
+            {
+              "source": "expenses.txt",
+              "page": null
+            },
+            {
+              "source": "leave.md",
+              "page": null
+            },
+            {
+              "source": "remote-work.md",
+              "page": null
+            },
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "quantum penguin galaxy",
+          "gold": null,
+          "hits": [],
+          "found": false,
+          "status": "insufficient_evidence"
+        }
+      ]
+    },
+    "hybrid": {
+      "answerable_hit_at_5": "9/9",
+      "questions": [
+        {
+          "question": "equipment return deadline",
+          "gold": "equipment.md",
+          "hits": [
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "expense reimbursement requests",
+          "gold": "expenses.txt",
+          "hits": [
+            {
+              "source": "expenses.txt",
+              "page": null
+            },
+            {
+              "source": "leave.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "annual leave manager approval",
+          "gold": "leave.md",
+          "hits": [
+            {
+              "source": "leave.md",
+              "page": null
+            },
+            {
+              "source": "travel-policy.pdf",
+              "page": 1
+            },
+            {
+              "source": "remote-work.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "lost company device",
+          "gold": "security.md",
+          "hits": [
+            {
+              "source": "security.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "security awareness training",
+          "gold": "onboarding.txt",
+          "hits": [
+            {
+              "source": "onboarding.txt",
+              "page": null
+            },
+            {
+              "source": "security.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "remote working days",
+          "gold": "remote-work.md",
+          "hits": [
+            {
+              "source": "remote-work.md",
+              "page": null
+            },
+            {
+              "source": "leave.md",
+              "page": null
+            },
+            {
+              "source": "onboarding.txt",
+              "page": null
+            },
+            {
+              "source": "expenses.txt",
+              "page": null
+            },
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "hotel allowance nightly limit",
+          "gold": "travel-policy.pdf",
+          "hits": [
+            {
+              "source": "travel-policy.pdf",
+              "page": 2
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "设备归还期限",
+          "gold": "equipment.md",
+          "hits": [
+            {
+              "source": "equipment.md",
+              "page": null
+            },
+            {
+              "source": "security.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "报销申请",
+          "gold": "expenses.txt",
+          "hits": [
+            {
+              "source": "expenses.txt",
+              "page": null
+            },
+            {
+              "source": "leave.md",
+              "page": null
+            },
+            {
+              "source": "remote-work.md",
+              "page": null
+            },
+            {
+              "source": "equipment.md",
+              "page": null
+            }
+          ],
+          "found": true,
+          "status": "answered"
+        },
+        {
+          "question": "quantum penguin galaxy",
+          "gold": null,
+          "hits": [],
+          "found": false,
+          "status": "insufficient_evidence"
+        }
+      ]
+    }
+  }
+}

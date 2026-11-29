@@ -1,0 +1,4 @@
+Expense reimbursement policy
+Submit expense reimbursement requests within 30 calendar days.
+Attach an itemized receipt and the project code.
+报销申请须在三十个自然日内提交，并附上明细发票和项目编号。

@@ -1,0 +1,12 @@
+[
+  {"question": "equipment return deadline", "source": "equipment.md"},
+  {"question": "expense reimbursement requests", "source": "expenses.txt"},
+  {"question": "annual leave manager approval", "source": "leave.md"},
+  {"question": "lost company device", "source": "security.md"},
+  {"question": "security awareness training", "source": "onboarding.txt"},
+  {"question": "remote working days", "source": "remote-work.md"},
+  {"question": "hotel allowance nightly limit", "source": "travel-policy.pdf", "page": 2},
+  {"question": "设备归还期限", "source": "equipment.md"},
+  {"question": "报销申请", "source": "expenses.txt"},
+  {"question": "quantum penguin galaxy", "source": null}
+]
