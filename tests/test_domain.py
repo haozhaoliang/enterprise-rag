@@ -13,7 +13,7 @@ from enterprise_rag.index import Snapshot
 from enterprise_rag.parsing import ingest, parse_bytes
 from enterprise_rag.providers import FakeEmbedder, FakeGenerator, Vectors, normalize_vectors
 from enterprise_rag.rag import KnowledgeBase
-from enterprise_rag.schemas import Generated, QueryRequest, stable_id
+from enterprise_rag.schemas import Chunk, Generated, QueryRequest, Strategy, stable_id
 
 
 @pytest.fixture
@@ -43,6 +43,8 @@ def kb(settings: Settings) -> KnowledgeBase:
         {"question": "x", "top_k": True},
         {"question": "x", "top_k": 0},
         {"question": "x", "endpoint": "https://example.invalid"},
+        {"question": "x", "filters": {"source_names": [""]}},
+        {"question": "x", "filters": {"source_names": ["a.txt", "a.txt"]}},
     ],
 )
 def test_request_rejection(payload: dict[str, object]) -> None:
@@ -104,6 +106,17 @@ def test_pdf_timeout_and_invalid(settings: Settings) -> None:
             parse_bytes("a.pdf", b"%PDF-1.7", settings)
     with pytest.raises(RagError):
         parse_bytes("a.pdf", b"not a pdf", settings)
+
+
+def test_optional_ocr_fills_blank_physical_pages(settings: Settings) -> None:
+    parsed = subprocess.CompletedProcess([], 0, b'{"pages": [""]}', b"")
+    ocr = subprocess.CompletedProcess([], 0, '{"pages": ["扫描页内容"]}'.encode(), b"")
+    enabled = settings.model_copy(update={"ocr_backend": "tesseract"})
+    with patch("enterprise_rag.parsing.subprocess.run", side_effect=[parsed, ocr]):
+        document, units = parse_bytes("scan.pdf", b"%PDF-synthetic", enabled)
+    assert document.pages == 1
+    assert document.warnings == []
+    assert units[0].text == "扫描页内容"
 
 
 def test_path_symlink_size_and_chunk_limits(settings: Settings) -> None:
@@ -170,6 +183,217 @@ def test_no_evidence_and_unknown_citation(kb: KnowledgeBase) -> None:
             kb.query(QueryRequest(question="equipment", strategy="bm25"))
 
 
+@pytest.mark.parametrize("strategy", ["bm25", "hybrid"])
+def test_evidence_coverage_gate_refuses_weak_overlap(kb: KnowledgeBase, strategy: Strategy) -> None:
+    with patch.object(kb.generator, "generate", side_effect=AssertionError("must not generate")):
+        answer = kb.query(
+            QueryRequest(question="procurement approval threshold", strategy=strategy)
+        )
+    assert answer.hits
+    assert answer.status == "insufficient_evidence"
+    assert not answer.citations
+    assert any("coverage" in warning for warning in answer.warnings)
+
+
+def test_evidence_coverage_gate_can_be_disabled(kb: KnowledgeBase) -> None:
+    kb.settings = kb.settings.model_copy(update={"evidence_min_query_coverage": 0.0})
+    answer = kb.query(QueryRequest(question="procurement approval threshold", strategy="bm25"))
+    assert answer.status == "answered"
+
+
+def test_metadata_filters_are_enforced_before_retrieval(kb: KnowledgeBase) -> None:
+    assert kb.snapshot
+    equipment = kb.query(
+        QueryRequest.model_validate(
+            {
+                "question": "equipment return deadline",
+                "strategy": "hybrid",
+                "filters": {"source_names": ["equipment.txt"]},
+            }
+        )
+    )
+    assert equipment.hits
+    assert {kb.snapshot.by_id[hit.chunk_id].document_id for hit in equipment.hits} == {
+        equipment.citations[0].document_id
+    }
+    assert equipment.citations[0].source_name == "equipment.txt"
+
+    markdown = kb.query(
+        QueryRequest.model_validate(
+            {
+                "question": "travel approval allowance",
+                "strategy": "bm25",
+                "filters": {"media_types": ["text/markdown"]},
+            }
+        )
+    )
+    assert markdown.hits and markdown.citations[0].source_name == "travel.md"
+
+    with (
+        patch.object(kb.embedder, "embed", side_effect=AssertionError("must not embed")),
+        patch.object(kb.generator, "generate", side_effect=AssertionError("must not generate")),
+    ):
+        missing = kb.query(
+            QueryRequest.model_validate(
+                {
+                    "question": "equipment",
+                    "filters": {"source_names": ["missing.txt"]},
+                }
+            )
+        )
+    assert missing.status == "insufficient_evidence" and not missing.hits
+
+
+def test_heading_parent_context_expands_without_changing_hits(settings: Settings) -> None:
+    folder = settings.workspace / "heading-input"
+    folder.mkdir()
+    (folder / "handbook.md").write_text(
+        "# People Operations\n"
+        + "Introduction to workplace policy. " * 4
+        + "\nRemote equipment must be returned within fourteen days.\n"
+        + "This section also explains ownership, approvals, records, and return logistics.\n"
+        + "# Security\nNever share access tokens."
+    )
+
+    class RecordingGenerator:
+        provider = "test"
+
+        def __init__(self) -> None:
+            self.evidence: list[Chunk] = []
+
+        def generate(
+            self, question: str, evidence: list[Chunk], deadline: float | None = None
+        ) -> Generated:
+            self.evidence = evidence
+            return Generated(
+                status="answered",
+                answer="Fourteen days.",
+                citation_ids=[
+                    next(chunk.chunk_id for chunk in evidence if "fourteen days" in chunk.text)
+                ],
+            )
+
+    generator = RecordingGenerator()
+    service = KnowledgeBase(settings, generator=generator)
+    service.build(folder)
+    answer = service.query(
+        QueryRequest(question="remote equipment must be returned", strategy="bm25", top_k=1)
+    )
+    assert len(answer.hits) == 1
+    assert len(generator.evidence) > 1
+    context = "\n".join(chunk.text for chunk in generator.evidence)
+    assert "# People Operations" in context
+    assert "# Security" not in context
+    assert answer.citations[0].source_name == "handbook.md"
+
+
+def test_reranker_receives_broader_candidates_and_returns_requested_top_k(
+    settings: Settings,
+) -> None:
+    folder = settings.workspace / "rerank-input"
+    folder.mkdir()
+    for index in range(6):
+        (folder / f"policy-{index}.txt").write_text(
+            f"Equipment policy section {index}. Return equipment within {index + 1} days."
+        )
+
+    class ReverseReranker:
+        provider = "test"
+
+        def __init__(self) -> None:
+            self.seen = 0
+
+        def rerank(
+            self, question: str, evidence: list[Chunk], deadline: float | None = None
+        ) -> list[str]:
+            self.seen = len(evidence)
+            return [chunk.chunk_id for chunk in reversed(evidence)]
+
+    reranker = ReverseReranker()
+    service = KnowledgeBase(settings.model_copy(update={"rerank_candidates": 5}), reranker=reranker)
+    service.build(folder)
+    answer = service.query(
+        QueryRequest(question="equipment return policy", strategy="bm25", top_k=2)
+    )
+    assert reranker.seen == 5
+    assert len(answer.hits) == 2
+
+
+def test_incremental_add_replace_delete_reuses_unchanged_vectors(settings: Settings) -> None:
+    class CountingEmbedder:
+        provider = "counting-fake"
+        model = "hash-bigrams-v1"
+        endpoint = "offline"
+
+        def __init__(self) -> None:
+            self.dimension = settings.dimension
+            self.delegate = FakeEmbedder(self.dimension)
+            self.texts: list[str] = []
+
+        def embed(self, texts: list[str], deadline: float | None = None) -> Vectors:
+            self.texts.extend(texts)
+            return self.delegate.embed(texts, deadline)
+
+    embedder = CountingEmbedder()
+    service = KnowledgeBase(settings, embedder=embedder)
+    service.upload_and_build(
+        [
+            ("alpha.txt", b"Alpha policy has a ten day deadline."),
+            ("beta.txt", b"Beta policy requires manager approval."),
+        ]
+    )
+    assert len(embedder.texts) == 2
+    assert service.snapshot and service.snapshot.manifest.schema_version == 2
+    assert service.snapshot.source_dir and service.snapshot.source_dir.is_dir()
+
+    embedder.texts.clear()
+    service.update_documents([("alpha.txt", b"Alpha policy now has a five day deadline.")], [])
+    assert embedder.texts == ["Alpha policy now has a five day deadline."]
+    assert {document.source_name for document in service.documents()} == {"alpha.txt", "beta.txt"}
+
+    embedder.texts.clear()
+    service.update_documents([], ["beta.txt"])
+    assert embedder.texts == []
+    assert [document.source_name for document in service.documents()] == ["alpha.txt"]
+
+    embedder.texts.clear()
+    service.update_documents([("alpha-copy.txt", b"Alpha policy now has a five day deadline.")], [])
+    assert embedder.texts == []
+    assert service.documents()[0].aliases == ["alpha-copy.txt", "alpha.txt"]
+
+    restarted = KnowledgeBase(settings, embedder=embedder)
+    assert restarted.snapshot and restarted.snapshot.source_dir
+    restarted.update_documents([("gamma.md", b"# Gamma\nRecords are retained for one year.")], [])
+    assert {alias for document in restarted.documents() for alias in document.aliases} == {
+        "alpha-copy.txt",
+        "alpha.txt",
+        "gamma.md",
+    }
+
+
+def test_incremental_validation_and_failed_update_preserve_snapshot(kb: KnowledgeBase) -> None:
+    assert kb.snapshot
+    previous_id = kb.snapshot.manifest.index_id
+    with pytest.raises(RagError) as unavailable:
+        legacy = kb.snapshot
+        legacy.source_dir = None
+        kb.update_documents([("new.txt", b"new policy")], [])
+    assert unavailable.value.code == "INCREMENTAL_UNAVAILABLE"
+    legacy.source_dir = (
+        kb.settings.index_path() / (kb.settings.index_path() / "CURRENT").read_text() / "sources"
+    )
+
+    with pytest.raises(RagError):
+        kb.update_documents([], ["missing.txt"])
+    with pytest.raises(RagError):
+        kb.update_documents([("same.txt", b"same")], ["same.txt"])
+    with pytest.raises(RagError):
+        kb.update_documents([("broken.pdf", b"not a pdf")], [])
+    assert kb.snapshot.manifest.index_id == previous_id
+    loaded = Snapshot.load(kb.settings, kb.embedder)
+    assert loaded and loaded.manifest.index_id == previous_id
+
+
 def test_corruption_failed_rebuild_and_config_mismatch(kb: KnowledgeBase) -> None:
     assert kb.snapshot
     old_id = kb.snapshot.manifest.index_id
@@ -197,6 +421,27 @@ def test_manifest_mapping_tamper(kb: KnowledgeBase) -> None:
     manifest.write_text(json.dumps(payload))
     with pytest.raises(RagError):
         Snapshot.load(kb.settings, kb.embedder)
+
+
+def test_source_snapshot_tamper_and_legacy_manifest_compatibility(kb: KnowledgeBase) -> None:
+    assert kb.snapshot and kb.snapshot.source_dir
+    source = next(kb.snapshot.source_dir.iterdir())
+    original = source.read_bytes()
+    source.write_bytes(original + b"tampered")
+    with pytest.raises(RagError):
+        Snapshot.load(kb.settings, kb.embedder)
+    source.write_bytes(original)
+
+    root = kb.settings.index_path()
+    manifest_path = root / (root / "CURRENT").read_text() / "manifest.json"
+    payload = json.loads(manifest_path.read_text())
+    payload["schema_version"] = 1
+    payload.pop("source_files")
+    data = {key: value for key, value in payload.items() if key not in {"index_id", "created_at"}}
+    payload["index_id"] = stable_id(data)
+    manifest_path.write_text(json.dumps(payload))
+    legacy = Snapshot.load(kb.settings, kb.embedder)
+    assert legacy and legacy.source_dir is None
 
 
 def test_injection_is_quarantined(settings: Settings) -> None:

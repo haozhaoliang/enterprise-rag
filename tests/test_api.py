@@ -19,6 +19,8 @@ def test_api_lifecycle_validation_and_query(tmp_path: Path) -> None:
             assert load.call_count == 1
             assert client.get("/health").json()["index_ready"] is True
             assert len(client.get("/v1/documents").json()["documents"]) == 1
+            assert client.get("/v1/ingestion-jobs").json() == []
+            assert client.get("/v1/ingestion-jobs/missing").status_code == 404
             for _ in range(2):
                 response = client.post(
                     "/v1/query", json={"question": "equipment return", "strategy": "hybrid"}
@@ -26,6 +28,16 @@ def test_api_lifecycle_validation_and_query(tmp_path: Path) -> None:
                 assert response.status_code == 200
                 assert response.json()["citations"][0]["source_name"] == "policy.txt"
             assert load.call_count == 1
+            response = client.post(
+                "/v1/query",
+                json={
+                    "question": "equipment return",
+                    "filters": {"source_names": ["missing.txt"]},
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["status"] == "insufficient_evidence"
+            assert response.json()["hits"] == []
             response = client.post(
                 "/v1/query", json={"question": "x", "api_key": "synthetic-secret"}
             )

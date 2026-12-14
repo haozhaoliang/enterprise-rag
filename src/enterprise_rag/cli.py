@@ -6,8 +6,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from enterprise_rag.config import RagError, Settings
-from enterprise_rag.rag import KnowledgeBase
+from enterprise_rag.config import RagError, safe_path
+from enterprise_rag.runtime import create_knowledge_base, settings_from_environment
 from enterprise_rag.schemas import QueryRequest
 
 
@@ -17,6 +17,9 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("build")
     build.add_argument("--input-dir", type=Path, required=True)
+    update = commands.add_parser("update")
+    update.add_argument("--input-dir", type=Path)
+    update.add_argument("--delete", action="append", default=[])
     commands.add_parser("list")
     query = commands.add_parser("query")
     query.add_argument("--question", required=True)
@@ -24,9 +27,21 @@ def main() -> int:
     query.add_argument("--strategy", choices=["dense", "bm25", "hybrid"], default="dense")
     args = parser.parse_args()
     try:
-        service = KnowledgeBase(Settings(index_dir=args.index_dir))
+        settings = settings_from_environment().model_copy(update={"index_dir": args.index_dir})
+        service = create_knowledge_base(settings)
         if args.command == "build":
             result = service.build(args.input_dir).model_dump()
+        elif args.command == "update":
+            uploads: list[tuple[str, bytes]] = []
+            if args.input_dir:
+                root = safe_path(args.input_dir, settings.workspace)
+                if not root.is_dir():
+                    raise RagError("INVALID_INPUT", "Update input must be an existing directory")
+                paths = sorted(root.iterdir(), key=lambda path: path.name)
+                if any(not path.is_file() for path in paths):
+                    raise RagError("INVALID_INPUT", "Update input cannot contain directories")
+                uploads = [(path.name, path.read_bytes()) for path in paths]
+            result = service.update_documents(uploads, args.delete).model_dump()
         elif args.command == "list":
             result = {"documents": [doc.model_dump() for doc in service.documents()]}
         else:

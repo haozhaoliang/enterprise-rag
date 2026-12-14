@@ -10,6 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Strategy = Literal["dense", "bm25", "hybrid"]
+MediaType = Literal[
+    "text/plain",
+    "text/markdown",
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]
 
 
 def digest(data: bytes) -> str:
@@ -37,7 +45,7 @@ class Document(Contract):
     document_id: Digest
     source_name: str = Field(min_length=1, max_length=200)
     aliases: list[str] = Field(default_factory=list)
-    media_type: Literal["text/plain", "text/markdown", "application/pdf"]
+    media_type: MediaType
     content_sha256: Digest
     parser_version: str = "text-v1"
     pages: int = Field(ge=1, le=100)
@@ -68,7 +76,7 @@ class Chunk(Contract):
 
 
 class IndexManifest(Contract):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     index_id: Digest
     created_at: str
     provider: str
@@ -82,6 +90,7 @@ class IndexManifest(Contract):
     chunk_count: int = Field(ge=1, le=5000)
     row_ids: list[Digest]
     files: dict[str, Digest]
+    source_files: dict[str, Digest] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -90,6 +99,12 @@ class IndexManifest(Contract):
         if len(self.row_ids) != self.chunk_count or len(set(self.row_ids)) != len(self.row_ids):
             raise ValueError("Invalid row mapping")
         data = self.model_dump(exclude={"index_id", "created_at"})
+        if self.schema_version == 1:
+            if self.source_files:
+                raise ValueError("Legacy manifests cannot contain source files")
+            data.pop("source_files")
+        elif not 1 <= len(self.source_files) <= 100:
+            raise ValueError("Invalid source file mapping")
         if self.index_id != stable_id(data):
             raise ValueError("Invalid manifest digest")
         return self
@@ -133,10 +148,40 @@ class Answer(Contract):
     usage: dict[str, int] | None = None
 
 
+class IngestionJob(Contract):
+    job_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    operation: Literal["build", "update"]
+    status: Literal["queued", "running", "succeeded", "failed"]
+    created_at: str
+    updated_at: str
+    attempts: int = Field(ge=0, le=3)
+    max_attempts: int = Field(ge=1, le=3)
+    upload_count: int = Field(ge=0, le=100)
+    delete_count: int = Field(ge=0, le=100)
+    result_index_id: Digest | None = None
+    error_code: str | None = Field(default=None, pattern=r"^[A-Z_]{1,64}$")
+
+
+class QueryFilters(Contract):
+    source_names: list[str] = Field(default_factory=list, max_length=20)
+    media_types: list[MediaType] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def valid_values(self) -> Self:
+        if any(not name.strip() for name in self.source_names):
+            raise ValueError("Source names cannot be blank")
+        if len(set(self.source_names)) != len(self.source_names) or len(
+            set(self.media_types)
+        ) != len(self.media_types):
+            raise ValueError("Filter values must be unique")
+        return self
+
+
 class QueryRequest(Contract):
     question: str = Field(min_length=1, max_length=1000)
     top_k: int = Field(default=5, ge=1, le=5)
     strategy: Strategy = "dense"
+    filters: QueryFilters = Field(default_factory=QueryFilters)
 
     @model_validator(mode="after")
     def nonblank(self) -> Self:

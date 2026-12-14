@@ -20,6 +20,7 @@ notices. Do not remove those files when packaging a deployment.
 | certifi | 2026.11.20 | MPL-2.0 | [PyPI](https://pypi.org/project/certifi/2026.11.20/) |
 | charset-normalizer | 3.5.3 | MIT | [PyPI](https://pypi.org/project/charset-normalizer/3.5.3/) |
 | click | 8.5.1 | BSD-3-Clause | [PyPI](https://pypi.org/project/click/8.5.1/) |
+| et-xmlfile | 2.0.0 | MIT | [PyPI](https://pypi.org/project/et-xmlfile/2.0.0/) |
 | faiss-cpu | 1.16.0 | MIT | [PyPI](https://pypi.org/project/faiss-cpu/1.16.0/) |
 | fastapi | 0.165.0 | MIT | [PyPI](https://pypi.org/project/fastapi/0.165.0/) |
 | h11 | 0.16.0 | MIT | [PyPI](https://pypi.org/project/h11/0.16.0/) |
@@ -32,16 +33,18 @@ notices. Do not remove those files when packaging a deployment.
 | jsonschema | 4.26.0 | MIT | [PyPI](https://pypi.org/project/jsonschema/4.26.0/) |
 | jsonschema-specifications | 2025.9.1 | MIT | [PyPI](https://pypi.org/project/jsonschema-specifications/2025.9.1/) |
 | librt | 0.17.0 | MIT | [PyPI](https://pypi.org/project/librt/0.17.0/) |
+| lxml | 6.2.1 | BSD-3-Clause | [PyPI](https://pypi.org/project/lxml/6.2.1/) |
 | MarkupSafe | 3.0.4 | BSD-3-Clause | [PyPI](https://pypi.org/project/MarkupSafe/3.0.4/) |
 | mypy | 1.20.2 | MIT | [PyPI](https://pypi.org/project/mypy/1.20.2/) |
 | mypy_extensions | 1.2.0 | MIT | [PyPI](https://pypi.org/project/mypy_extensions/1.2.0/) |
 | narwhals | 2.29.0 | MIT | [PyPI](https://pypi.org/project/narwhals/2.29.0/) |
 | numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | [PyPI](https://pypi.org/project/numpy/2.4.6/) |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | [PyPI](https://pypi.org/project/opentelemetry-api/1.45.2/) |
+| openpyxl | 3.1.5 | MIT | [PyPI](https://pypi.org/project/openpyxl/3.1.5/) |
 | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | [PyPI](https://pypi.org/project/packaging/26.4/) |
 | pandas | 3.1.1 | BSD-3-Clause | [PyPI](https://pypi.org/project/pandas/3.1.1/) |
 | pathspec | 1.1.1 | See installed license files | [PyPI](https://pypi.org/project/pathspec/1.1.1/) |
-| pillow | 13.0.0 | MIT-CMU | [PyPI](https://pypi.org/project/pillow/13.0.0/) |
+| pillow | 12.3.0 | MIT-CMU | [PyPI](https://pypi.org/project/pillow/12.3.0/) |
 | pluggy | 1.7.0 | MIT | [PyPI](https://pypi.org/project/pluggy/1.7.0/) |
 | protobuf | 7.36.2 | 3-Clause BSD License | [PyPI](https://pypi.org/project/protobuf/7.36.2/) |
 | pyarrow | 26.0.1 | Apache-2.0 | [PyPI](https://pypi.org/project/pyarrow/26.0.1/) |
@@ -51,6 +54,9 @@ notices. Do not remove those files when packaging a deployment.
 | Pygments | 2.21.0 | BSD-2-Clause | [PyPI](https://pypi.org/project/Pygments/2.21.0/) |
 | pypdf | 7.2.0 | BSD-3-Clause | [PyPI](https://pypi.org/project/pypdf/7.2.0/) |
 | pytest | 9.2.0 | MIT | [PyPI](https://pypi.org/project/pytest/9.2.0/) |
+| pytesseract | 0.3.13 | Apache-2.0 | [PyPI](https://pypi.org/project/pytesseract/0.3.13/) |
+| python-docx | 1.2.0 | MIT | [PyPI](https://pypi.org/project/python-docx/1.2.0/) |
+| python-pptx | 1.0.2 | MIT | [PyPI](https://pypi.org/project/python-pptx/1.0.2/) |
 | python-dateutil | 4.0.0 | BSD-3-Clause | [PyPI](https://pypi.org/project/python-dateutil/4.0.0/) |
 | python-multipart | 0.0.34 | Apache-2.0 | [PyPI](https://pypi.org/project/python-multipart/0.0.34/) |
 | rank-bm25 | 0.2.2 | Apache2.0 | [PyPI](https://pypi.org/project/rank-bm25/0.2.2/) |
@@ -66,10 +72,13 @@ notices. Do not remove those files when packaging a deployment.
 | urllib3 | 2.8.0 | MIT | [PyPI](https://pypi.org/project/urllib3/2.8.0/) |
 | uvicorn | 0.55.0 | BSD-3-Clause | [PyPI](https://pypi.org/project/uvicorn/0.55.0/) |
 | websockets | 17.4 | BSD-3-Clause | [PyPI](https://pypi.org/project/websockets/17.4/) |
+| xlsxwriter | 3.3.6 | BSD-2-Clause | [PyPI](https://pypi.org/project/xlsxwriter/3.3.6/) |
 
 Hatchling 1.29.0 is the build backend ([PyPI](https://pypi.org/project/hatchling/1.29.0/), MIT).
 Build-isolation dependencies are separate from the application lock and must also be reviewed
 before publishing built artifacts. Browser QA tools and their caches are not distributed.
+Optional OCR also invokes separately installed Poppler (`pdftoppm`) and Tesseract executables.
+They are not bundled by this project; deployments must review their licenses and language data.
 
 The project's application code and original synthetic fixtures are licensed under the MIT License
 in `LICENSE`. That license does not replace or alter dependency licenses. The demonstration

@@ -6,7 +6,8 @@ import pytest
 from pydantic import SecretStr
 
 from enterprise_rag.config import RagError, ServiceConfig
-from enterprise_rag.providers import SYSTEM_PROMPT, BailianAdapter
+from enterprise_rag.providers import SYSTEM_PROMPT, BailianAdapter, JinaReranker
+from enterprise_rag.schemas import Chunk
 
 
 def config(kind: str) -> ServiceConfig:
@@ -165,3 +166,45 @@ def test_timeout_classification_and_deadline() -> None:
         assert error.value.code == "UPSTREAM_TIMEOUT" and adapter.calls == 2
     finally:
         adapter.close()
+
+
+def test_jina_reranker_validates_and_reorders() -> None:
+    chunks = [
+        Chunk(
+            chunk_id=str(index) * 64,
+            document_id="a" * 64,
+            unit_id="b" * 64,
+            text=f"document {index}",
+            char_start=0,
+            char_end=10,
+            line_start=1,
+            line_end=1,
+        )
+        for index in (1, 2)
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["documents"] == ["document 1", "document 2"]
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {"index": 1, "relevance_score": 0.9},
+                    {"index": 0, "relevance_score": 0.2},
+                ]
+            },
+        )
+
+    service = ServiceConfig(
+        endpoint="https://api.jina.ai/v1/rerank",
+        model="synthetic-reranker",
+        region="global",
+        api_key=config("embeddings").api_key,
+        quota_verified=True,
+    )
+    reranker = JinaReranker(service, httpx.MockTransport(handler))
+    try:
+        assert reranker.rerank("query", chunks) == ["2" * 64, "1" * 64]
+    finally:
+        reranker.close()

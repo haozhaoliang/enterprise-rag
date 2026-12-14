@@ -52,6 +52,14 @@ class Generator(Protocol):
     ) -> Generated: ...
 
 
+class Reranker(Protocol):
+    provider: str
+
+    def rerank(
+        self, question: str, evidence: list[Chunk], deadline: float | None = None
+    ) -> list[str]: ...
+
+
 class FakeEmbedder:
     provider = "fake"
     model = "hash-bigrams-v1"
@@ -91,10 +99,9 @@ class FakeGenerator:
 
 
 class BailianAdapter:
-    """Explicit per-service config; this release accepts MockTransport only.
+    """Explicit per-service config with mock-by-default and opt-in live transport.
 
-    Live network activation requires a separately reviewed integration change. No key discovery,
-    redirects, hidden SDK retries, or automatic provider fallback is performed.
+    No key discovery, redirects, hidden SDK retries, or automatic provider fallback is performed.
     """
 
     provider = "bailian"
@@ -104,11 +111,12 @@ class BailianAdapter:
         embedding: ServiceConfig,
         chat: ServiceConfig,
         dimension: int,
-        transport: httpx.MockTransport,
+        transport: httpx.BaseTransport | None = None,
+        allow_live: bool = False,
         max_calls: int = 20,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        if not isinstance(transport, httpx.MockTransport):
+        if not allow_live and not isinstance(transport, httpx.MockTransport):
             raise RagError("NETWORK_DISABLED", "Live model calls are disabled in this release", 403)
         embedding.validate_access()
         chat.validate_access()
@@ -248,3 +256,86 @@ class BailianAdapter:
             raise RagError(
                 "INVALID_MODEL_OUTPUT", "Provider returned an invalid answer", 502
             ) from exc
+
+
+class JinaReranker:
+    """Bounded Jina reranker with explicit live-network opt in."""
+
+    provider = "jina"
+
+    def __init__(
+        self,
+        service: ServiceConfig,
+        transport: httpx.BaseTransport | None = None,
+        allow_live: bool = False,
+        max_calls: int = 20,
+    ) -> None:
+        if not allow_live and not isinstance(transport, httpx.MockTransport):
+            raise RagError("NETWORK_DISABLED", "Live reranking is disabled", 403)
+        service.validate_access({"api.jina.ai"})
+        if service.endpoint != "https://api.jina.ai/v1/rerank":
+            raise RagError("INVALID_CONFIG", "Use the approved Jina rerank endpoint")
+        self.service = service
+        self.client = httpx.Client(transport=transport, follow_redirects=False, trust_env=False)
+        self.calls = 0
+        self.max_calls = max_calls
+
+    def close(self) -> None:
+        self.client.close()
+
+    def rerank(
+        self, question: str, evidence: list[Chunk], deadline: float | None = None
+    ) -> list[str]:
+        if not evidence:
+            return []
+        if len(evidence) > 20 or any(len(chunk.text) > 2000 for chunk in evidence):
+            raise RagError("LIMIT_EXCEEDED", "Rerank request exceeds limits")
+        if self.calls >= self.max_calls:
+            raise RagError("BUDGET_EXCEEDED", "Rerank request budget exhausted", 403)
+        remaining = (deadline or time.monotonic() + 30) - time.monotonic()
+        if remaining <= 0:
+            raise RagError("UPSTREAM_TIMEOUT", "Rerank deadline exceeded", 504)
+        self.calls += 1
+        try:
+            response = self.client.post(
+                self.service.endpoint,
+                headers={
+                    "Authorization": "Bearer " + self.service.api_key.get_secret_value(),
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.service.model,
+                    "query": question,
+                    "documents": [chunk.text for chunk in evidence],
+                    "top_n": len(evidence),
+                },
+                timeout=httpx.Timeout(min(20.0, remaining), connect=min(5.0, remaining)),
+            )
+            if response.status_code in (401, 403):
+                raise RagError("UPSTREAM_AUTH", "Reranker authorization failed", 502)
+            if response.is_error or response.is_redirect:
+                raise RagError("UPSTREAM_ERROR", "Reranker rejected the request", 502)
+            payload = response.json()
+            results = payload["results"]
+            if not isinstance(results, list) or len(results) != len(evidence):
+                raise ValueError("Invalid result count")
+            indexes: list[int] = []
+            for item in results:
+                index = item["index"]
+                score = item["relevance_score"]
+                if (
+                    type(index) is not int
+                    or index not in range(len(evidence))
+                    or index in indexes
+                    or type(score) not in (int, float)
+                    or not np.isfinite(score)
+                ):
+                    raise ValueError("Invalid rerank result")
+                indexes.append(index)
+            return [evidence[index].chunk_id for index in indexes]
+        except httpx.TimeoutException as exc:
+            raise RagError("UPSTREAM_TIMEOUT", "Reranker timed out", 504) from exc
+        except httpx.NetworkError as exc:
+            raise RagError("UPSTREAM_ERROR", "Reranker network request failed", 502) from exc
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RagError("INVALID_MODEL_OUTPUT", "Reranker returned invalid output", 502) from exc

@@ -32,9 +32,9 @@ class ServiceConfig(Contract):
     api_key: SecretStr = Field(default=SecretStr(""), exclude=True, repr=False)
     quota_verified: bool = False
 
-    def validate_access(self) -> None:
+    def validate_access(self, allowed_hosts: set[str] | None = None) -> None:
         url = urlsplit(self.endpoint)
-        allowed = {
+        allowed = allowed_hosts or {
             "dashscope.aliyuncs.com",
             "dashscope-intl.aliyuncs.com",
             "dashscope-us.aliyuncs.com",
@@ -64,12 +64,23 @@ class Settings(Contract):
     overlap: int = Field(default=120, ge=0)
     dimension: int = Field(default=1024, ge=64, le=4096)
     threshold: float = Field(default=0.30, ge=-1, le=1)
+    evidence_min_query_coverage: float = Field(default=0.40, ge=0, le=1)
+    terminology_path: Path | None = None
+    rerank_candidates: int = Field(default=20, ge=5, le=20)
+    parent_context_chunks: int = Field(default=3, ge=1, le=5)
+    job_max_attempts: int = Field(default=2, ge=1, le=3)
+    job_retry_delay: float = Field(default=0.2, ge=0, le=5)
+    max_pending_jobs: int = Field(default=20, ge=1, le=100)
     max_files: int = Field(default=100, ge=1, le=100)
     max_file_bytes: int = Field(default=10 * 1024 * 1024, ge=1, le=10 * 1024 * 1024)
     max_total_bytes: int = Field(default=50 * 1024 * 1024, ge=1, le=50 * 1024 * 1024)
     max_chars: int = Field(default=2_000_000, ge=1, le=2_000_000)
     max_chunks: int = Field(default=5000, ge=1, le=5000)
     pdf_timeout: float = Field(default=15.0, gt=0, le=15)
+    office_timeout: float = Field(default=20.0, gt=0, le=30)
+    ocr_backend: Literal["disabled", "tesseract"] = "disabled"
+    ocr_language: str = Field(default="eng+chi_sim", pattern=r"^[A-Za-z0-9_+-]{1,64}$")
+    ocr_timeout: float = Field(default=60.0, gt=0, le=120)
     chat: ServiceConfig = Field(default_factory=ServiceConfig)
     embedding: ServiceConfig = Field(default_factory=ServiceConfig)
     rerank: ServiceConfig = Field(default_factory=ServiceConfig)

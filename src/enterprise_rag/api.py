@@ -12,7 +12,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from enterprise_rag.config import RagError, Settings
 from enterprise_rag.rag import KnowledgeBase
-from enterprise_rag.schemas import Answer, QueryRequest
+from enterprise_rag.runtime import create_knowledge_base, settings_from_environment
+from enterprise_rag.schemas import Answer, IngestionJob, QueryRequest
 
 
 class BodyLimit:
@@ -50,12 +51,15 @@ def error_response(code: str, message: str, status: int) -> JSONResponse:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    config = settings or Settings()
+    config = settings or settings_from_environment()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.knowledge_base = KnowledgeBase(config)
-        yield
+        app.state.knowledge_base = create_knowledge_base(config)
+        try:
+            yield
+        finally:
+            app.state.knowledge_base.close()
 
     app = FastAPI(title="Enterprise RAG", version="0.1.0", lifespan=lifespan)
     app.add_middleware(BodyLimit)
@@ -85,6 +89,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def documents(request: Request) -> dict[str, object]:
         kb: KnowledgeBase = request.app.state.knowledge_base
         return {"documents": [doc.model_dump() for doc in kb.documents()]}
+
+    @app.get("/v1/ingestion-jobs", response_model=list[IngestionJob])
+    def ingestion_jobs(request: Request) -> list[IngestionJob]:
+        kb: KnowledgeBase = request.app.state.knowledge_base
+        return kb.ingestion_jobs()
+
+    @app.get("/v1/ingestion-jobs/{job_id}", response_model=IngestionJob)
+    def ingestion_job(job_id: str, request: Request) -> IngestionJob:
+        kb: KnowledgeBase = request.app.state.knowledge_base
+        return kb.ingestion_job(job_id)
 
     @app.post("/v1/query", response_model=Answer)
     def query(body: QueryRequest, request: Request) -> Answer:

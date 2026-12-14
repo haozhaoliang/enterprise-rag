@@ -71,6 +71,7 @@ AGENTS.*.md
 !/docs/public/
 /docs/public/*
 # Review individual public documents before adding an explicit exception here.
+!/docs/public/ENTERPRISE_ROADMAP.md
 SOURCE_ANALYSIS.md
 SOURCE_LICENSE_AUDIT.md
 DESIGN_REVIEW.md

@@ -1,0 +1,12 @@
+{
+  "equipment handback": ["equipment return"],
+  "device handback": ["equipment return"],
+  "company asset": ["equipment"],
+  "travel cost": ["expense"],
+  "IT": ["information technology"],
+  "HR": ["human resources"],
+  "SSO": ["single sign-on"],
+  "MFA": ["multi-factor authentication"],
+  "在家办公": ["远程办公"],
+  "出差费用": ["差旅费", "报销"]
+}

@@ -10,17 +10,82 @@ from pathlib import Path
 from enterprise_rag.config import RagError, Settings, safe_path
 from enterprise_rag.schemas import Document, TextUnit, digest, stable_id
 
-TYPES = {".txt": "text/plain", ".md": "text/markdown", ".pdf": "application/pdf"}
+TYPES = {
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+OFFICE_SUFFIXES = {".docx", ".xlsx", ".pptx"}
 
 
 def normalize(text: str) -> str:
     return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _ocr_pdf(data: bytes, settings: Settings) -> list[str]:
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "enterprise_rag.ocr_worker",
+                settings.ocr_language,
+            ],
+            input=data,
+            capture_output=True,
+            timeout=settings.ocr_timeout,
+            env={
+                "PATH": ":".join(
+                    [
+                        str(Path(sys.executable).parent),
+                        "/usr/local/bin",
+                        "/opt/homebrew/bin",
+                        "/usr/bin",
+                    ]
+                )
+            },
+        )
+        payload = json.loads(result.stdout)
+        if result.returncode or payload.get("error") or not isinstance(payload.get("pages"), list):
+            raise RagError("OCR_FAILED", "PDF OCR could not be completed")
+        return [str(page) for page in payload["pages"]]
+    except subprocess.TimeoutExpired as exc:
+        raise RagError("OCR_TIMEOUT", "PDF OCR exceeded its deadline") from exc
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise RagError("OCR_FAILED", "OCR worker returned an invalid result") from exc
+
+
+def _parse_office(suffix: str, data: bytes, settings: Settings) -> str:
+    if not data.startswith(b"PK"):
+        raise RagError("PARSE_FAILED", "Invalid Office Open XML signature")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "enterprise_rag.office_worker", suffix],
+            input=data,
+            capture_output=True,
+            timeout=settings.office_timeout,
+            env={"PATH": str(Path(sys.executable).parent)},
+        )
+        payload = json.loads(result.stdout)
+        if result.returncode or payload.get("error") or not isinstance(payload.get("text"), str):
+            raise RagError(
+                str(payload.get("error", "PARSE_FAILED")),
+                "Office document could not be parsed safely",
+            )
+        return str(payload["text"])
+    except subprocess.TimeoutExpired as exc:
+        raise RagError("PARSE_TIMEOUT", "Office parsing exceeded its deadline") from exc
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise RagError("PARSE_FAILED", "Office parser returned an invalid result") from exc
+
+
 def parse_bytes(name: str, data: bytes, settings: Settings) -> tuple[Document, list[TextUnit]]:
     suffix = Path(name).suffix.lower()
     if suffix not in TYPES or Path(name).name != name or not name or len(name) > 200:
-        raise RagError("UNSUPPORTED_FORMAT", "Use a safe TXT, Markdown or PDF filename")
+        raise RagError("UNSUPPORTED_FORMAT", "Use a safe TXT, Markdown, PDF or OOXML filename")
     if any(ord(c) < 32 for c in name) or "\\" in name:
         raise RagError("INVALID_INPUT", "Invalid filename")
     if len(data) > settings.max_file_bytes:
@@ -47,9 +112,16 @@ def parse_bytes(name: str, data: bytes, settings: Settings) -> tuple[Document, l
             raise RagError("PARSE_TIMEOUT", "PDF parsing exceeded its deadline") from exc
         except (ValueError, KeyError) as exc:
             raise RagError("PARSE_FAILED", "PDF parser returned an invalid result") from exc
+        if settings.ocr_backend == "tesseract" and any(not text.strip() for text in texts):
+            ocr_pages = _ocr_pdf(data, settings)
+            if len(ocr_pages) != len(texts):
+                raise RagError("OCR_FAILED", "OCR page count did not match the PDF")
+            texts = [text if text.strip() else ocr_pages[i] for i, text in enumerate(texts)]
         warnings = [
             f"No text on physical page {i + 1}" for i, text in enumerate(texts) if not text.strip()
         ]
+    elif suffix in OFFICE_SUFFIXES:
+        texts = [_parse_office(suffix, data, settings)]
     else:
         try:
             texts = [normalize(data.decode("utf-8-sig"))]
@@ -61,7 +133,7 @@ def parse_bytes(name: str, data: bytes, settings: Settings) -> tuple[Document, l
     if not texts or len(texts) > 100 or any(len(t) > 200_000 for t in texts):
         raise RagError("LIMIT_EXCEEDED", "Extracted content exceeds document limits")
     if not any(t.strip() for t in texts):
-        raise RagError("NO_EXTRACTABLE_TEXT", "No extractable text; OCR is not enabled")
+        raise RagError("NO_EXTRACTABLE_TEXT", "No extractable text after configured parsing/OCR")
     doc_id = digest(data)
     units = [
         TextUnit(
@@ -79,6 +151,7 @@ def parse_bytes(name: str, data: bytes, settings: Settings) -> tuple[Document, l
             "aliases": [name],
             "media_type": TYPES[suffix],
             "content_sha256": stable_id(texts),
+            "parser_version": "office-v1" if suffix in OFFICE_SUFFIXES else "text-v1",
             "pages": len(texts),
             "warnings": warnings,
         }

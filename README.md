@@ -10,8 +10,9 @@ project makes ingestion, index integrity and evidence handling visible and testa
 
 This MVP runs entirely offline on Intel macOS CPU. Its default embeddings are deterministic
 lexical hash features and its answers are labelled evidence excerpts. **It does not claim
-semantic understanding or LLM answer quality.** Live model calls are disabled; the Bailian
-adapter is verified using mock HTTP responses only.
+semantic understanding or LLM answer quality.** Explicit online mode supports live
+Bailian-compatible embeddings and chat, with optional Jina reranking. Optional local
+Poppler plus Tesseract OCR fills pages that have no extractable text.
 
 ## What works
 
@@ -60,14 +61,18 @@ requires macOS 15+. The lock currently targets Darwin x86_64; other platforms ar
 Use an existing Python 3.11.15 interpreter:
 
 ```sh
-uv sync --locked --extra api --extra ui --group dev --no-python-downloads
+uv sync --locked --extra api --extra ui --extra office --group dev --no-python-downloads
 uv run --offline --no-sync enterprise-rag build --input-dir examples/documents
+uv run --offline --no-sync enterprise-rag update --input-dir path/to/changed-files --delete old-policy.pdf
 uv run --offline --no-sync enterprise-rag query --question "equipment return deadline" --strategy hybrid
 uv run --offline --no-sync streamlit run src/enterprise_rag/ui.py
 ```
 
-Open **http://127.0.0.1:8501**. Use “Load sample knowledge base”, or upload documents and
-select “Build from uploads”. A build replaces the active corpus; it is not an incremental append.
+Open **http://127.0.0.1:8501**. Use “Load sample knowledge base”, or upload TXT, Markdown, PDF,
+DOCX, XLSX and PPTX documents and select “Build from uploads”. Use “Add or replace uploads” and
+“Delete selected documents” for incremental changes; unchanged chunk vectors are reused.
+The sidebar can also queue full or incremental ingestion in the background and shows sanitized
+job status with bounded retry attempts.
 Choose dense, BM25 or hybrid retrieval, then ask a question.
 
 Run the API in another terminal **after building the index**:
@@ -76,7 +81,9 @@ Run the API in another terminal **after building the index**:
 uv run --offline --no-sync uvicorn enterprise_rag.api:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-Endpoints: `GET /health`, `GET /v1/documents`, `POST /v1/query`. Example body:
+Endpoints include `GET /health`, `GET /v1/documents`, `GET /v1/ingestion-jobs`,
+`GET /v1/ingestion-jobs/{job_id}` and `POST /v1/query`. Ingestion submission remains local to the
+CLI/UI until authentication and authorization are implemented. Example query body:
 
 ```json
 {"question": "What is the hotel allowance?", "top_k": 3, "strategy": "hybrid"}
@@ -101,48 +108,61 @@ including a two-page PDF. Example questions: “equipment return deadline”, �
 .venv/bin/python scripts/benchmark_retrieval.py
 ```
 
-The tests exercise parsing, boundaries, invalid embeddings, snapshot tampering, deterministic
-ranking, citations, refusals, API contracts, UI upload/query and mock provider failures.
+The tests exercise parsing, boundaries, invalid embeddings, source/index snapshot tampering,
+incremental vector reuse, deterministic ranking, citations, refusals, API contracts, UI
+upload/query and mock provider failures.
 Python socket/DNS access is blocked during tests; this is not an OS security sandbox.
 Final test counts and platform results are recorded in [validation](docs/public/VALIDATION.md).
 
-The [recorded lexical smoke comparison](benchmarks/lexical_smoke.json) found the annotated source
-in the top five for **6/9 dense, 9/9 BM25 and 9/9 hybrid** answerable questions. The additional
-out-of-corpus question is reported separately. This tiny, purpose-written lexical check is
-neither a held-out semantic evaluation nor a production accuracy claim.
+The reproducible [offline quality report](benchmarks/OFFLINE_QUALITY.md) evaluates 29 synthetic
+questions across retrieval, MRR, citations, refusals, terminology and latency. BM25 and hybrid
+retrieve and cite the annotated source for all 25 answerable questions, including four terminology
+queries, while refusing all 4 out-of-scope questions.
+Fake embeddings and synthetic data make this a regression baseline, not a real-model production
+accuracy claim. The earlier
+[`lexical_smoke.json`](benchmarks/lexical_smoke.json) remains as a historical baseline.
+
+Before generation, a deterministic evidence gate requires at least 40% of normalized query tokens
+to occur in the selected evidence. This blocks weak lexical overlap while keeping retrieval hits
+visible for diagnosis. Semantic-heavy deployments can tune
+`ENTERPRISE_RAG_EVIDENCE_MIN_QUERY_COVERAGE` or set it to `0` after evaluation.
+
+The built-in bounded terminology dictionary expands common enterprise phrases only for retrieval;
+the generator still receives the original user question. Set `ENTERPRISE_RAG_TERMINOLOGY_PATH` to
+a workspace-local JSON object such as `{"asset surrender": ["equipment return"]}` to replace the
+defaults. Files are limited to 64 KiB, 100 terms and 10 aliases per term.
 
 ## Technology
 
-Python 3.11 · Pydantic 2 · NumPy 2 · FAISS CPU · pypdf · HTTPX · FastAPI · Streamlit ·
+Python 3.11 · Pydantic 2 · NumPy 2 · FAISS CPU · pypdf · python-docx · openpyxl · python-pptx · HTTPX · FastAPI · Streamlit ·
 rank-bm25 · uv · pytest · Ruff · mypy. Versions and transitive dependencies are fixed in `uv.lock`.
 No orchestration framework, GPU runtime or local language model is required.
 
-## Offline and future online use
+## Offline and optional online use
 
 Offline mode uses `FakeEmbedder` and `FakeGenerator`, explicitly labelled in all answer outputs.
 The Bailian adapter has separate embedding/chat endpoint, model, region, credential and quota
 contracts. It checks input ordering, dimensions, finite values, bounded retries and answer schemas.
-Only `httpx.MockTransport` is accepted in this release. Chat access does not imply embedding or
-rerank entitlement. The rerank configuration is reserved; reranking is not implemented.
+Live transport is enabled only when `ENTERPRISE_RAG_MODE=online`; Jina reranking uses its own key.
+The application never loads `.env` implicitly. See `.env.example` for the explicit variables.
 
-Enabling real models requires a separate integration change, service/region/plan verification,
-data permission, token/cost controls and a real evaluation. Do not substitute credentials into
-this demo and assume it will invoke a live service.
+Real models still require service/region/plan verification, data permission, token/cost controls
+and a real evaluation. Never commit credentials or place them directly in source files.
 
 ## Limits and next steps
 
 - Single-user loopback demo: no authentication, tenant isolation, public hosting or production SLA.
 - At most 100 files, 10 MiB/file, 50 MiB/input, 100 pages/PDF, 2 million extracted characters and
   5,000 chunks. PDF parsing has a 15-second subprocess deadline; inputs must still be trusted.
-- No OCR, scanned-document understanding, table reconstruction, rewrite, rerank or agent tools.
+- Optional Poppler/Tesseract OCR is available for scanned pages; table reconstruction and agent
+  tools are not implemented.
 - Chinese bigrams are deterministic segmentation, not dictionary-based linguistic word segmentation.
 - Injection screening is a limited heuristic and may miss attacks or reject benign discussions.
   Untrusted excerpts are rendered as text; structural citation checks do not prove factual support.
 - Scores have different meanings: cosine, BM25 and RRF scores are not interchangeable confidence values.
 - Existing readers remain on their snapshot after another process builds a new one. Restart the API
   or reload the browser session to switch versions. Old snapshots/uploads remain local until removed.
-- Planned next: authorized live integration and evaluation, tokenizer comparisons, then selective
-  reranking and richer document parsing. No unrealized capabilities are included in the UI selector.
+- Planned next: provider evaluation, tokenizer comparisons and richer table-aware parsing.
 
 ## Attribution and licensing
 
